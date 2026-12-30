@@ -1,0 +1,40 @@
+#!/bin/sh
+# Minimal IPv4 dhclient script for QNX 7.0 io-pkt (no PPS / no /etc writes).
+PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin
+export PATH
+
+case "$reason" in
+    PREINIT)
+        ifconfig $interface up
+        ;;
+    BOUND|RENEW|REBIND|REBOOT)
+        # QNX io-pkt: re-running ifconfig inet on an already-configured
+        # address can fail with SIOCAIFADDR: File exists (and drop the
+        # address) once the second interface shares the subnet. Skip it
+        # when the address is already present (normal DHCP renew).
+        if ifconfig $interface 2>/dev/null | grep "inet $new_ip_address " >/dev/null 2>&1; then
+            :
+        elif [ -n "$new_subnet_mask" ]; then
+            ifconfig $interface inet $new_ip_address netmask $new_subnet_mask up
+        else
+            ifconfig $interface inet $new_ip_address up
+        fi
+        if [ -n "$new_routers" ]; then
+            route delete default >/dev/null 2>&1
+            for r in $new_routers; do
+                route add default $r >/dev/null 2>&1
+                break
+            done
+        fi
+        if [ -n "$new_domain_name_servers" ]; then
+            : > /dev/shmem/resolv.conf.dhclient
+            for ns in $new_domain_name_servers; do
+                echo "nameserver $ns" >> /dev/shmem/resolv.conf.dhclient
+            done
+            cp /dev/shmem/resolv.conf.dhclient /dev/shmem/resolv.conf >/dev/null 2>&1
+        fi
+        ;;
+    EXPIRE|FAIL|RELEASE|STOP)
+        ;;
+esac
+exit 0
